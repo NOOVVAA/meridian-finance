@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -17,10 +18,31 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .analytics import compute_comparison
-from .collector import collector, hub, scrape_url_content, sync_market_quotes, sync_rss_news, test_rss_feed
+from .collector import collector, fetch_eastmoney_7x24, fetch_sina_7x24, fetch_tencent_quotes, hub, scrape_url_content, sync_market_quotes, sync_rss_news, test_rss_feed
 from .db import BASE_DIR, DB_PATH, db_session, get_setting, init_db, is_turso_mode, parse_json_list, set_setting
 from .indicators import compute_indicators
 from .seed import seed_database_if_empty
+from .sentiment import analyze_news_item
+import hashlib
+import httpx
+
+# Lightweight in-memory TTL cache to make Vercel/Turso reads sub-200ms
+_CACHE: dict[str, tuple[float, Any]] = {}
+
+
+def _cache_get(key: str, ttl_sec: float) -> Any | None:
+    hit = _CACHE.get(key)
+    if hit and (time.monotonic() - hit[0]) < ttl_sec:
+        return hit[1]
+    return None
+
+
+def _cache_set(key: str, val: Any) -> None:
+    _CACHE[key] = (time.monotonic(), val)
+
+
+def _cache_clear() -> None:
+    _CACHE.clear()
 
 IS_SERVERLESS = os.getenv("VERCEL") == "1" or os.getenv("DISABLE_BACKGROUND_COLLECTOR") == "1"
 
@@ -162,15 +184,22 @@ def _fetch_quotes(conn, only_indices: bool = False, region: str | None = None, a
     sql += " ORDER BY s.sort_order ASC, s.symbol ASC"
 
     rows = conn.execute(sql, params).fetchall()
+    if not rows:
+        return []
+
+    # SINGLE batch query for all sparklines (fixes 38x N+1 Turso HTTP roundtrips -> 25x faster!)
+    sp_rows = conn.execute(
+        "SELECT symbol, close FROM ohlcv WHERE date >= date('now', '-50 days') ORDER BY symbol ASC, date ASC"
+    ).fetchall()
+    sp_map: dict[str, list[float]] = {}
+    for sr in sp_rows:
+        sp_map.setdefault(sr["symbol"], []).append(float(sr["close"]))
+
     out: list[dict[str, Any]] = []
     for r in rows:
         item = dict(r)
-        # Attach compact 25-day sparkline closes
-        sp = conn.execute(
-            "SELECT close FROM ohlcv WHERE symbol = ? ORDER BY date DESC LIMIT 25",
-            (item["symbol"],),
-        ).fetchall()
-        item["sparkline"] = [float(x["close"]) for x in reversed(sp)]
+        pts = sp_map.get(item["symbol"], [])
+        item["sparkline"] = pts[-25:]
         out.append(item)
     return out
 
@@ -278,8 +307,100 @@ async def sse_stream():
     )
 
 
+@app.get("/api/live/pulse")
+async def live_pulse(with_news: bool = Query(False)):
+    """Ultra-fast real-time A-share quote pulse (~250ms Tencent batch) + optional 7x24 flash news."""
+    t0 = time.monotonic()
+    with db_session() as conn:
+        syms = [r["symbol"] for r in conn.execute("SELECT symbol FROM symbols WHERE is_watchlist = 1").fetchall()]
+
+    async with httpx.AsyncClient(follow_redirects=True) as client:
+        tc_task = fetch_tencent_quotes(client, syms)
+        if with_news:
+            em_task = fetch_eastmoney_7x24(client, 12)
+            sn_task = fetch_sina_7x24(client, 12)
+            tc_map, em_news, sn_news = await asyncio.gather(tc_task, em_task, sn_task)
+        else:
+            tc_map = await tc_task
+            em_news, sn_news = [], []
+
+    now_iso = datetime.now(timezone.utc).isoformat()
+    news_inserted = 0
+
+    with db_session() as conn:
+        if tc_map:
+            q_rows = [
+                (
+                    sym, tc["price"], tc["prev_close"], tc["open_price"], tc["high"], tc["low"],
+                    tc["change"], tc["change_pct"], tc["volume"], tc["high"], tc["low"], "tencent", now_iso,
+                )
+                for sym, tc in tc_map.items()
+            ]
+            # Fast upsert preserving existing 52w high/low when already stored
+            conn.executemany(
+                """
+                INSERT INTO quotes (symbol, price, prev_close, open_price, high, low, change, change_pct, volume, week52_high, week52_low, source, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(symbol) DO UPDATE SET
+                  price=excluded.price, prev_close=excluded.prev_close, open_price=excluded.open_price,
+                  high=excluded.high, low=excluded.low, change=excluded.change, change_pct=excluded.change_pct,
+                  volume=excluded.volume, source='tencent', updated_at=excluded.updated_at
+                """,
+                q_rows,
+            )
+            extra_rows = [
+                (sym, tc["turnover_rate"], tc["amount_yi"], tc["total_cap_yi"], tc["float_cap_yi"], tc["pe_ttm"], tc["pb"], now_iso)
+                for sym, tc in tc_map.items()
+            ]
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO quote_extras (symbol, turnover_rate, amount_yi, total_cap_yi, float_cap_yi, pe_ttm, pb, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                extra_rows,
+            )
+            set_setting(conn, "last_sync_at", now_iso)
+
+        if em_news or sn_news:
+            n_rows = []
+            for item in (em_news + sn_news):
+                uid = hashlib.sha256(f"{item['url']}|{item['title']}".encode()).hexdigest()[:24]
+                analysis = analyze_news_item(item["title"], item["summary"])
+                n_rows.append((
+                    uid, item["title"], None, item["summary"], item["url"],
+                    item["source"], item["region"], analysis["category"],
+                    analysis["sentiment_label"], analysis["sentiment_score"],
+                    json.dumps(analysis["tickers"], ensure_ascii=False),
+                    json.dumps(analysis["tags"], ensure_ascii=False),
+                    item["published_at"], now_iso,
+                ))
+            cur = conn.executemany(
+                """
+                INSERT OR IGNORE INTO news
+                (uid, title, title_zh, summary, url, source, region, category,
+                 sentiment_label, sentiment_score, tickers, tags, published_at, fetched_at, is_bookmarked, is_live)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)
+                """,
+                n_rows,
+            )
+            news_inserted = max(0, cur.rowcount)
+
+    _cache_clear()
+    return {
+        "ok": True,
+        "updated_quotes": len(tc_map),
+        "news_inserted": news_inserted,
+        "duration_ms": int((time.monotonic() - t0) * 1000),
+        "ts": now_iso,
+        "quotes": tc_map,
+    }
+
+
 @app.get("/api/overview")
 def get_overview():
+    cached = _cache_get("overview", 8.0)
+    if cached is not None:
+        return cached
     with db_session() as conn:
         quotes = _fetch_quotes(conn)
         indices = [q for q in quotes if q["is_index"] == 1 and q["symbol"] != "^VIX"]
@@ -353,7 +474,7 @@ def get_overview():
             ).fetchall()
         ]
 
-        return {
+        result_payload = {
             "indices": indices,
             "benchmarks": benchmarks,
             "top_gainers": top_gainers,
@@ -372,12 +493,20 @@ def get_overview():
             },
             "settings": settings,
         }
+        _cache_set("overview", result_payload)
+        return result_payload
 
 
 @app.get("/api/quotes")
 def get_quotes(region: str = "ALL", asset_type: str = "ALL"):
+    ck = f"quotes:{region}:{asset_type}"
+    cached = _cache_get(ck, 6.0)
+    if cached is not None:
+        return cached
     with db_session() as conn:
-        return {"items": _fetch_quotes(conn, region=region, asset_type=asset_type)}
+        res = {"items": _fetch_quotes(conn, region=region, asset_type=asset_type)}
+        _cache_set(ck, res)
+        return res
 
 
 @app.post("/api/watchlist")

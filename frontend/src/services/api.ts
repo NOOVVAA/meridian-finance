@@ -134,4 +134,13 @@ export const api = {
       body: JSON.stringify({ url, save_to_archive }),
     }),
   resetUniverse: () => req<{ ok: boolean }>('/api/system/reset-universe', { method: 'POST' }),
+  livePulse: (withNews = false) =>
+    req<{
+      ok: boolean
+      updated_quotes: number
+      news_inserted: number
+      duration_ms: number
+      ts: string
+      quotes: Record<string, { price: number; change: number; change_pct: number; volume: number; turnover_rate: number | null; amount_yi: number | null; pe_ttm: number | null; pb: number | null }>
+    }>(`/api/live/pulse?with_news=${withNews ? 'true' : 'false'}`),
 }
