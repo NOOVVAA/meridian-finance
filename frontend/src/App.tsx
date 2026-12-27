@@ -229,7 +229,7 @@ export default function App() {
                   onToast={pushToast}
                 />
               ) : activeTab === '3d' ? (
-                <Market3DPage colorScheme={colorScheme} onJumpToSymbol={handleJumpToSymbol} />
+                <Market3DPage colorScheme={colorScheme} overview={overview} onJumpToSymbol={handleJumpToSymbol} />
               ) : activeTab === 'markets' ? (
                 <MarketsPage
                   quotes={quotes}
