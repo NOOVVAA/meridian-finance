@@ -3,9 +3,12 @@ import {
   Activity,
   Archive,
   Bell,
+  Box,
+  Briefcase,
   CandlestickChart,
   ChevronLeft,
   ChevronRight,
+  Filter,
   GitCompareArrows,
   Globe2,
   LayoutDashboard,
@@ -32,13 +35,16 @@ interface LayoutProps {
 }
 
 const NAV_ITEMS: { id: NavTab; label: string; icon: React.ComponentType<{ className?: string }>; desc: string }[] = [
-  { id: 'overview', label: '市场总览', icon: LayoutDashboard, desc: '全景概览' },
-  { id: 'markets', label: '行情监控', icon: CandlestickChart, desc: 'K线与自选' },
+  { id: 'overview', label: 'A股总览', icon: LayoutDashboard, desc: '盘面全景' },
+  { id: '3d', label: '三维全景', icon: Box, desc: 'WebGL 3D空间' },
+  { id: 'markets', label: '个股研判', icon: CandlestickChart, desc: 'K线与技术信号' },
+  { id: 'screener', label: '选股筛选', icon: Filter, desc: '多因子选股' },
   { id: 'compare', label: '量化对比', icon: GitCompareArrows, desc: '收益与相关性' },
-  { id: 'news', label: '实时新闻', icon: Newspaper, desc: '情感资讯流' },
-  { id: 'archive', label: '长期档案', icon: Archive, desc: '研报与逻辑' },
+  { id: 'portfolio', label: '持仓风控', icon: Briefcase, desc: '仓位与盈亏' },
+  { id: 'news', label: '实时情报', icon: Newspaper, desc: '7×24与剪藏' },
+  { id: 'archive', label: '长期档案', icon: Archive, desc: '研报与复盘' },
   { id: 'macro', label: '宏观预警', icon: Bell, desc: '周期与警报' },
-  { id: 'settings', label: '采集设置', icon: Settings, desc: '源与数据库' },
+  { id: 'settings', label: '控制台', icon: Settings, desc: '源与系统管理' },
 ]
 
 export const Layout: React.FC<LayoutProps> = ({
@@ -160,7 +166,7 @@ export const Layout: React.FC<LayoutProps> = ({
               {!collapsed && (
                 <div className="min-w-0">
                   <div className="truncate text-sm font-bold tracking-tight text-white">MERIDIAN</div>
-                  <div className="truncate text-[10px] text-slate-400">子午线金融终端</div>
+                  <div className="truncate text-[10px] text-rose-300/90">A股投研情报终端</div>
                 </div>
               )}
             </div>

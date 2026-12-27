@@ -1,6 +1,16 @@
 export type ColorScheme = 'intl' | 'cn'
 
-export type NavTab = 'overview' | 'markets' | 'compare' | 'news' | 'archive' | 'macro' | 'settings'
+export type NavTab =
+  | 'overview'
+  | '3d'
+  | 'markets'
+  | 'screener'
+  | 'compare'
+  | 'portfolio'
+  | 'news'
+  | 'archive'
+  | 'macro'
+  | 'settings'
 
 export interface QuoteItem {
   symbol: string
@@ -288,6 +298,95 @@ export interface CompareResponse {
 export interface NewsTopicsResponse {
   tags: { tag: string; count: number }[]
   sources: { source: string; count: number }[]
+}
+
+export interface ScreenerItem {
+  symbol: string
+  name_zh: string
+  sector: string
+  price: number | null
+  change_pct: number | null
+  turnover_rate: number | null
+  amount_yi: number | null
+  total_cap_yi: number | null
+  pe_ttm: number | null
+  pb: number | null
+  dividend_yield: number | null
+  rsi14: number | null
+  ma20_bias: number | null
+  ret_5d: number | null
+  ret_20d: number | null
+  score: number
+  rating: string
+  rating_key: string
+  annualized_vol: number
+}
+
+export interface Node3D {
+  symbol: string
+  name_zh: string
+  sector: string
+  price: number
+  change_pct: number
+  turnover_rate: number
+  amount_yi: number
+  total_cap_yi: number
+  pe_ttm: number | null
+  ann_return: number
+  ann_vol: number
+  sharpe: number
+  max_drawdown: number
+}
+
+export interface Edge3D {
+  source: string
+  target: string
+  weight: number
+}
+
+export interface Scene3DResponse {
+  nodes: Node3D[]
+  edges: Edge3D[]
+}
+
+export interface PortfolioItem {
+  id: number
+  symbol: string
+  name_zh: string
+  sector: string | null
+  shares: number
+  avg_cost: number
+  current_price: number | null
+  change_pct: number | null
+  market_value: number
+  cost_value: number
+  pnl: number
+  pnl_pct: number
+  daily_pnl: number
+  notes: string
+  data_source: string | null
+}
+
+export interface PortfolioResponse {
+  items: PortfolioItem[]
+  summary: {
+    total_cost: number
+    total_value: number
+    total_pnl: number
+    total_pnl_pct: number
+    total_daily_pnl: number
+    positions_count: number
+  }
+  allocation: { sector: string; value: number; pct: number }[]
+}
+
+export interface WatchKeyword {
+  id: number
+  keyword: string
+  category: string
+  enabled: number
+  hit_count: number
+  created_at: string
 }
 
 export interface SettingsResponse {

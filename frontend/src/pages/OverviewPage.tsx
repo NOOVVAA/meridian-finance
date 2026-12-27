@@ -31,12 +31,12 @@ interface OverviewPageProps {
 }
 
 const FEATURED_SYMBOLS = [
-  { symbol: '^GSPC', label: '标普500' },
-  { symbol: '^IXIC', label: '纳斯达克' },
   { symbol: '000001.SS', label: '上证指数' },
-  { symbol: '^HSI', label: '恒生指数' },
-  { symbol: 'GC=F', label: 'COMEX黄金' },
-  { symbol: 'BTC-USD', label: '比特币' },
+  { symbol: '399001.SZ', label: '深证成指' },
+  { symbol: '399006.SZ', label: '创业板指' },
+  { symbol: '000688.SS', label: '科创50' },
+  { symbol: '000300.SS', label: '沪深300' },
+  { symbol: '600519.SS', label: '贵州茅台' },
 ]
 
 export const OverviewPage: React.FC<OverviewPageProps> = ({
@@ -46,7 +46,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
   onNavigate,
   onToast,
 }) => {
-  const [featuredSym, setFeaturedSym] = useState('^GSPC')
+  const [featuredSym, setFeaturedSym] = useState('000001.SS')
   const [rangeKey, setRangeKey] = useState('3M')
   const [chartData, setChartData] = useState<ChartResponse | null>(null)
   const [chartMode, setChartMode] = useState<'area' | 'candle'>('area')

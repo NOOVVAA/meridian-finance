@@ -9,8 +9,12 @@ import type {
   NewsItem,
   NewsTopicsResponse,
   OverviewResponse,
+  PortfolioResponse,
   QuoteItem,
+  Scene3DResponse,
+  ScreenerItem,
   SettingsResponse,
+  WatchKeyword,
 } from '../types/finance'
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -105,4 +109,29 @@ export const api = {
     req<ArchiveItem>('/api/briefing/generate', { method: 'POST' }),
   getNewsTopics: () =>
     req<NewsTopicsResponse>('/api/news/topics'),
+  getScreener: (params: { sector?: string; rating?: string; max_pe?: string; min_div?: string; q?: string } = {}) => {
+    const sp = new URLSearchParams()
+    if (params.sector && params.sector !== 'ALL') sp.set('sector', params.sector)
+    if (params.rating && params.rating !== 'ALL') sp.set('rating', params.rating)
+    if (params.max_pe) sp.set('max_pe', params.max_pe)
+    if (params.min_div) sp.set('min_div', params.min_div)
+    if (params.q) sp.set('q', params.q)
+    return req<{ items: ScreenerItem[]; sectors: string[] }>(`/api/screener?${sp.toString()}`)
+  },
+  get3DScene: () => req<Scene3DResponse>('/api/3d'),
+  getPortfolio: () => req<PortfolioResponse>('/api/portfolio'),
+  addPortfolio: (payload: { symbol: string; name_zh?: string; shares: number; avg_cost: number; notes?: string }) =>
+    req<{ ok: boolean; id: number }>('/api/portfolio', { method: 'POST', body: JSON.stringify(payload) }),
+  deletePortfolio: (id: number) => req<{ ok: boolean }>(`/api/portfolio/${id}`, { method: 'DELETE' }),
+  getKeywords: () => req<{ items: WatchKeyword[] }>('/api/keywords'),
+  addKeyword: (keyword: string, category = '题材') =>
+    req<{ ok: boolean; id: number }>('/api/keywords', { method: 'POST', body: JSON.stringify({ keyword, category }) }),
+  toggleKeyword: (id: number) => req<{ ok: boolean }>(`/api/keywords/${id}/toggle`, { method: 'POST' }),
+  deleteKeyword: (id: number) => req<{ ok: boolean }>(`/api/keywords/${id}`, { method: 'DELETE' }),
+  clipUrl: (url: string, save_to_archive = true) =>
+    req<{ ok: boolean; title: string; summary: string; archive_id?: number }>('/api/intel/clip-url', {
+      method: 'POST',
+      body: JSON.stringify({ url, save_to_archive }),
+    }),
+  resetUniverse: () => req<{ ok: boolean }>('/api/system/reset-universe', { method: 'POST' }),
 }

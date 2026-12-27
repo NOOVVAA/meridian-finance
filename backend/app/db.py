@@ -184,7 +184,7 @@ class TursoConnection:
             return TursoCursor([])
         total_affected = 0
         last_id: int | None = None
-        chunk_size = 200
+        chunk_size = 500
         for i in range(0, len(items), chunk_size):
             batch = [(sql, list(p)) for p in items[i : i + chunk_size]]
             cursors = self._pipeline(batch)
@@ -412,6 +412,37 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS quote_extras (
+                symbol TEXT PRIMARY KEY,
+                turnover_rate REAL,
+                amount_yi REAL,
+                total_cap_yi REAL,
+                float_cap_yi REAL,
+                pe_ttm REAL,
+                pb REAL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS portfolio_positions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                symbol TEXT NOT NULL,
+                name_zh TEXT NOT NULL,
+                shares REAL NOT NULL,
+                avg_cost REAL NOT NULL,
+                notes TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS watch_keywords (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                keyword TEXT UNIQUE NOT NULL,
+                category TEXT NOT NULL DEFAULT '题材',
+                enabled INTEGER NOT NULL DEFAULT 1,
+                hit_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
             );
             """
         )

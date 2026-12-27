@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .analytics import compute_comparison
-from .collector import collector, hub, sync_market_quotes, sync_rss_news, test_rss_feed
+from .collector import collector, hub, scrape_url_content, sync_market_quotes, sync_rss_news, test_rss_feed
 from .db import BASE_DIR, DB_PATH, db_session, get_setting, init_db, is_turso_mode, parse_json_list, set_setting
 from .indicators import compute_indicators
 from .seed import seed_database_if_empty
@@ -118,15 +118,36 @@ class RssTestPayload(BaseModel):
     url: str
 
 
+class PortfolioPayload(BaseModel):
+    symbol: str
+    name_zh: str = ""
+    shares: float = Field(..., gt=0)
+    avg_cost: float = Field(..., gt=0)
+    notes: str = ""
+
+
+class KeywordPayload(BaseModel):
+    keyword: str = Field(..., min_length=1, max_length=40)
+    category: str = "题材"
+
+
+class ClipUrlPayload(BaseModel):
+    url: str = Field(..., min_length=8, max_length=800)
+    save_to_archive: bool = True
+
+
 # ─── Helpers ─────────────────────────────────────────────────────────────────
 
 def _fetch_quotes(conn, only_indices: bool = False, region: str | None = None, asset_type: str | None = None) -> list[dict[str, Any]]:
     sql = """
         SELECT s.*, q.price, q.prev_close, q.open_price, q.high, q.low,
                q.change, q.change_pct, q.volume, q.week52_high, q.week52_low,
-               q.source AS data_source, q.updated_at
+               q.source AS data_source, q.updated_at,
+               qe.turnover_rate, qe.amount_yi, qe.total_cap_yi, qe.float_cap_yi,
+               qe.pe_ttm, qe.pb
         FROM symbols s
         LEFT JOIN quotes q ON s.symbol = q.symbol
+        LEFT JOIN quote_extras qe ON s.symbol = qe.symbol
         WHERE s.is_watchlist = 1
     """
     params: list[Any] = []
@@ -447,6 +468,305 @@ def get_chart(symbol: str, range_key: str = Query("6M", alias="range")):
             "summary": computed["summary"],
             "related_news": [_news_row_to_dict(n) for n in related_news],
         }
+
+
+# ─── A-Share Screener, 3D Data, Portfolio & Enhanced Intel ───────────────────
+
+@app.get("/api/screener")
+def get_screener(
+    sector: str = "ALL",
+    rating: str = "ALL",
+    min_pe: float | None = None,
+    max_pe: float | None = None,
+    min_div: float | None = None,
+    q: str = "",
+):
+    with db_session() as conn:
+        quotes = _fetch_quotes(conn, asset_type="equity")
+        # Fetch recent 80 bars per stock in one fast batch query
+        all_bars_rows = conn.execute(
+            "SELECT symbol, date, open, high, low, close, volume FROM ohlcv ORDER BY symbol, date ASC"
+        ).fetchall()
+        bars_by_sym: dict[str, list[dict[str, Any]]] = {}
+        for r in all_bars_rows:
+            bars_by_sym.setdefault(r["symbol"], []).append(dict(r))
+
+        items = []
+        sectors_set = set()
+        for item in quotes:
+            sectors_set.add(item["sector"])
+            if sector != "ALL" and item["sector"] != sector:
+                continue
+            if q.strip() and q.strip().lower() not in f"{item['symbol']} {item['name_zh']} {item['sector']}".lower():
+                continue
+            bars = bars_by_sym.get(item["symbol"], [])[-100:]
+            summary = compute_indicators(bars)["summary"] if len(bars) >= 20 else None
+            pe = item.get("pe_ttm") or item.get("pe_ratio")
+            pb = item.get("pb") or item.get("pb_ratio")
+            div_y = item.get("dividend_yield") or 0.0
+            r_key = summary["rating_key"] if summary else "neutral"
+            if rating != "ALL" and r_key != rating:
+                continue
+            if min_pe is not None and (pe is None or pe < min_pe):
+                continue
+            if max_pe is not None and (pe is None or pe > max_pe):
+                continue
+            if min_div is not None and div_y < min_div:
+                continue
+
+            ma20_bias = None
+            if summary and summary.get("ma20") and item.get("price"):
+                ma20_bias = round((float(item["price"]) - float(summary["ma20"])) / float(summary["ma20"]) * 100.0, 2)
+
+            items.append({
+                "symbol": item["symbol"],
+                "name_zh": item["name_zh"],
+                "sector": item["sector"],
+                "price": item.get("price"),
+                "change_pct": item.get("change_pct"),
+                "turnover_rate": item.get("turnover_rate"),
+                "amount_yi": item.get("amount_yi"),
+                "total_cap_yi": item.get("total_cap_yi") or round((item.get("market_cap_b") or 0) * 7.2, 1),
+                "pe_ttm": pe,
+                "pb": pb,
+                "dividend_yield": item.get("dividend_yield"),
+                "rsi14": summary["rsi14"] if summary else None,
+                "ma20_bias": ma20_bias,
+                "ret_5d": summary["ret_5d"] if summary else None,
+                "ret_20d": summary["ret_20d"] if summary else None,
+                "score": summary["score"] if summary else 0,
+                "rating": summary["rating"] if summary else "中性",
+                "rating_key": r_key,
+                "annualized_vol": summary["annualized_vol"] if summary else 0.0,
+            })
+
+        return {"items": items, "sectors": sorted(sectors_set)}
+
+
+@app.get("/api/3d")
+def get_3d_scene_data():
+    """Data payload powering Three.js 3D Market Cityscape, Correlation Constellation, and Risk-Return Space."""
+    with db_session() as conn:
+        equities = _fetch_quotes(conn, asset_type="equity")
+        all_bars_rows = conn.execute(
+            "SELECT symbol, date, close FROM ohlcv ORDER BY symbol, date ASC"
+        ).fetchall()
+        closes_map: dict[str, list[tuple[str, float]]] = {}
+        for r in all_bars_rows:
+            closes_map.setdefault(r["symbol"], []).append((r["date"], float(r["close"])))
+
+        # Compute 3D metrics & correlation links for top 28 liquid stocks
+        meta_map = {q["symbol"]: {"name_zh": q["name_zh"], "region": q["region"], "sector": q["sector"]} for q in equities[:28]}
+        trimmed_bars = {s: closes_map.get(s, [])[-80:] for s in meta_map}
+        comp = compute_comparison(meta_map, trimmed_bars, benchmark_sym="000001.SS")
+        metric_by_sym = {m["symbol"]: m for m in comp["metrics"]}
+
+        nodes = []
+        for q in equities:
+            m = metric_by_sym.get(q["symbol"])
+            cap_yi = float(q.get("total_cap_yi") or ((q.get("market_cap_b") or 100) * 7.2))
+            nodes.append({
+                "symbol": q["symbol"],
+                "name_zh": q["name_zh"],
+                "sector": q["sector"],
+                "price": q.get("price") or 0,
+                "change_pct": q.get("change_pct") or 0,
+                "turnover_rate": q.get("turnover_rate") or 0,
+                "amount_yi": q.get("amount_yi") or 0,
+                "total_cap_yi": round(cap_yi, 1),
+                "pe_ttm": q.get("pe_ttm") or q.get("pe_ratio"),
+                "ann_return": m["annualized_return"] if m else 0,
+                "ann_vol": m["annualized_vol"] if m else 18,
+                "sharpe": m["sharpe"] if m else 0,
+                "max_drawdown": m["max_drawdown"] if m else 0,
+            })
+
+        # Correlation edges > 0.45 for constellation graph
+        edges = []
+        corr_syms = comp["correlation"]["symbols"]
+        corr_mat = comp["correlation"]["matrix"]
+        for i in range(len(corr_syms)):
+            for j in range(i + 1, len(corr_syms)):
+                v = corr_mat[i][j]
+                if v is not None and v >= 0.42:
+                    edges.append({
+                        "source": corr_syms[i]["symbol"],
+                        "target": corr_syms[j]["symbol"],
+                        "weight": v,
+                    })
+
+        return {"nodes": nodes, "edges": edges}
+
+
+@app.get("/api/portfolio")
+def get_portfolio():
+    with db_session() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.*, q.price AS current_price, q.change_pct, s.sector, q.source AS data_source
+            FROM portfolio_positions p
+            LEFT JOIN quotes q ON p.symbol = q.symbol
+            LEFT JOIN symbols s ON p.symbol = s.symbol
+            ORDER BY p.updated_at DESC
+            """
+        ).fetchall()
+        items = []
+        total_cost = 0.0
+        total_value = 0.0
+        total_daily_pnl = 0.0
+        sector_totals: dict[str, float] = {}
+
+        for r in rows:
+            d = dict(r)
+            shares = float(d["shares"])
+            avg_cost = float(d["avg_cost"])
+            cur_p = float(d["current_price"] or avg_cost)
+            pct = float(d["change_pct"] or 0.0)
+            cost_val = shares * avg_cost
+            mkt_val = shares * cur_p
+            pnl = mkt_val - cost_val
+            pnl_pct = (pnl / cost_val * 100.0) if cost_val > 0 else 0.0
+            daily_pnl = mkt_val * (pct / 100.0) / (1.0 + pct / 100.0) if pct != -100 else 0.0
+
+            sec = d.get("sector") or "其他"
+            sector_totals[sec] = sector_totals.get(sec, 0.0) + mkt_val
+            total_cost += cost_val
+            total_value += mkt_val
+            total_daily_pnl += daily_pnl
+
+            d["market_value"] = round(mkt_val, 2)
+            d["cost_value"] = round(cost_val, 2)
+            d["pnl"] = round(pnl, 2)
+            d["pnl_pct"] = round(pnl_pct, 2)
+            d["daily_pnl"] = round(daily_pnl, 2)
+            items.append(d)
+
+        total_pnl = total_value - total_cost
+        total_pnl_pct = (total_pnl / total_cost * 100.0) if total_cost > 0 else 0.0
+        alloc = [
+            {"sector": k, "value": round(v, 2), "pct": round(v / total_value * 100.0, 1) if total_value > 0 else 0.0}
+            for k, v in sorted(sector_totals.items(), key=lambda x: x[1], reverse=True)
+        ]
+        return {
+            "items": items,
+            "summary": {
+                "total_cost": round(total_cost, 2),
+                "total_value": round(total_value, 2),
+                "total_pnl": round(total_pnl, 2),
+                "total_pnl_pct": round(total_pnl_pct, 2),
+                "total_daily_pnl": round(total_daily_pnl, 2),
+                "positions_count": len(items),
+            },
+            "allocation": alloc,
+        }
+
+
+@app.post("/api/portfolio")
+def add_portfolio_position(payload: PortfolioPayload):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    sym = payload.symbol.strip().upper()
+    with db_session() as conn:
+        srow = conn.execute("SELECT name_zh FROM symbols WHERE symbol = ?", (sym,)).fetchone()
+        name_zh = payload.name_zh.strip() or (srow["name_zh"] if srow else sym)
+        cur = conn.execute(
+            "INSERT INTO portfolio_positions (symbol, name_zh, shares, avg_cost, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (sym, name_zh, payload.shares, payload.avg_cost, payload.notes, now_iso, now_iso),
+        )
+        return {"ok": True, "id": cur.lastrowid}
+
+
+@app.delete("/api/portfolio/{pos_id}")
+def delete_portfolio_position(pos_id: int):
+    with db_session() as conn:
+        conn.execute("DELETE FROM portfolio_positions WHERE id = ?", (pos_id,))
+    return {"ok": True}
+
+
+@app.get("/api/keywords")
+def list_keywords():
+    with db_session() as conn:
+        return {"items": [dict(r) for r in conn.execute("SELECT * FROM watch_keywords ORDER BY hit_count DESC, id ASC").fetchall()]}
+
+
+@app.post("/api/keywords")
+def add_keyword(payload: KeywordPayload):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with db_session() as conn:
+        try:
+            cur = conn.execute(
+                "INSERT INTO watch_keywords (keyword, category, enabled, hit_count, created_at) VALUES (?, ?, 1, 0, ?)",
+                (payload.keyword.strip(), payload.category.strip(), now_iso),
+            )
+            return {"ok": True, "id": cur.lastrowid}
+        except Exception:
+            raise HTTPException(status_code=400, detail="关键词已存在")
+
+
+@app.post("/api/keywords/{kw_id}/toggle")
+def toggle_keyword(kw_id: int):
+    with db_session() as conn:
+        row = conn.execute("SELECT enabled FROM watch_keywords WHERE id = ?", (kw_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="关键词不存在")
+        conn.execute("UPDATE watch_keywords SET enabled = ? WHERE id = ?", (0 if row["enabled"] else 1, kw_id))
+    return {"ok": True}
+
+
+@app.delete("/api/keywords/{kw_id}")
+def delete_keyword(kw_id: int):
+    with db_session() as conn:
+        conn.execute("DELETE FROM watch_keywords WHERE id = ?", (kw_id,))
+    return {"ok": True}
+
+
+@app.post("/api/intel/clip-url")
+async def clip_url(payload: ClipUrlPayload):
+    try:
+        scraped = await scrape_url_content(payload.url.strip())
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if payload.save_to_archive:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with db_session() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO archives
+                (title, category, tickers, tags, conviction, stance, target_price, entry_price,
+                 summary, content, source_url, news_id, created_at, updated_at)
+                VALUES (?, 'news_clip', ?, ?, 'medium', ?, NULL, NULL, ?, ?, ?, NULL, ?, ?)
+                """,
+                (
+                    scraped["title"],
+                    json.dumps(scraped["tickers"], ensure_ascii=False),
+                    json.dumps(scraped["tags"], ensure_ascii=False),
+                    scraped["sentiment_label"],
+                    scraped["summary"],
+                    f"> 原文链接：[{scraped['url']}]({scraped['url']})\n\n{scraped['content']}",
+                    scraped["url"],
+                    now_iso,
+                    now_iso,
+                ),
+            )
+            scraped["archive_id"] = cur.lastrowid
+    return {"ok": True, **scraped}
+
+
+@app.post("/api/system/reset-universe")
+async def reset_to_ashare_universe():
+    """Rebuild symbols/quotes/rss_sources cleanly to the focused A-share universe (preserves archives & portfolio)."""
+    with db_session() as conn:
+        conn.execute("DELETE FROM quote_extras")
+        conn.execute("DELETE FROM ohlcv")
+        conn.execute("DELETE FROM quotes")
+        conn.execute("DELETE FROM symbols")
+        conn.execute("DELETE FROM rss_sources")
+        conn.execute("DELETE FROM macro_series")
+        set_setting(conn, "color_scheme", "cn")
+    seed_database_if_empty()
+    q_res = await sync_market_quotes(include_klines=True)
+    n_res = await sync_rss_news()
+    return {"ok": True, "quotes": q_res, "news": n_res}
 
 
 # ─── Multi-Asset Comparison & Daily Briefing ─────────────────────────────────

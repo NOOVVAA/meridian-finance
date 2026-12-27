@@ -3,8 +3,11 @@ import { Layout } from './components/Layout'
 import { api } from './services/api'
 import type { ColorScheme, NavTab, OverviewResponse, QuoteItem } from './types/finance'
 import { OverviewPage } from './pages/OverviewPage'
+import { Market3DPage } from './pages/Market3DPage'
 import { MarketsPage } from './pages/MarketsPage'
+import { ScreenerPage } from './pages/ScreenerPage'
 import { ComparePage } from './pages/ComparePage'
+import { PortfolioPage } from './pages/PortfolioPage'
 import { NewsPage } from './pages/NewsPage'
 import { ArchivePage } from './pages/ArchivePage'
 import { MacroAlertsPage } from './pages/MacroAlertsPage'
@@ -20,8 +23,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview')
   const [overview, setOverview] = useState<OverviewResponse | null>(null)
   const [quotes, setQuotes] = useState<QuoteItem[]>([])
-  const [selectedSymbol, setSelectedSymbol] = useState('^GSPC')
-  const [colorScheme, setColorScheme] = useState<ColorScheme>('intl')
+  const [selectedSymbol, setSelectedSymbol] = useState('000001.SS')
+  const [colorScheme, setColorScheme] = useState<ColorScheme>('cn')
   const [syncing, setSyncing] = useState(false)
   const [newsRefreshSignal, setNewsRefreshSignal] = useState(0)
   const [toasts, setToasts] = useState<Toast[]>([])
@@ -163,6 +166,8 @@ export default function App() {
             onNavigate={setActiveTab}
             onToast={pushToast}
           />
+        ) : activeTab === '3d' ? (
+          <Market3DPage colorScheme={colorScheme} onJumpToSymbol={handleJumpToSymbol} />
         ) : activeTab === 'markets' ? (
           <MarketsPage
             quotes={quotes}
@@ -173,8 +178,12 @@ export default function App() {
             onRefreshQuotes={loadCoreData}
             onToast={pushToast}
           />
+        ) : activeTab === 'screener' ? (
+          <ScreenerPage onJumpToSymbol={handleJumpToSymbol} />
         ) : activeTab === 'compare' ? (
           <ComparePage quotes={quotes} onJumpToSymbol={handleJumpToSymbol} />
+        ) : activeTab === 'portfolio' ? (
+          <PortfolioPage quotes={quotes} onJumpToSymbol={handleJumpToSymbol} onToast={pushToast} />
         ) : activeTab === 'news' ? (
           <NewsPage
             onJumpToSymbol={handleJumpToSymbol}

@@ -34,6 +34,8 @@ export const NewsPage: React.FC<NewsPageProps> = ({ onJumpToSymbol, onToast, ref
   const [region, setRegion] = useState('ALL')
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false)
   const [topics, setTopics] = useState<{ tag: string; count: number }[]>([])
+  const [clipUrlInput, setClipUrlInput] = useState('')
+  const [clipping, setClipping] = useState(false)
   const [loading, setLoading] = useState(false)
   const [syncingNews, setSyncingNews] = useState(false)
 
@@ -237,6 +239,37 @@ export const NewsPage: React.FC<NewsPageProps> = ({ onJumpToSymbol, onToast, ref
             ))}
           </div>
         )}
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!clipUrlInput.trim()) return
+            setClipping(true)
+            try {
+              const res = await api.clipUrl(clipUrlInput.trim(), true)
+              onToast(`已抓取并归档：「${res.title.slice(0, 28)}」`, 'ok')
+              setClipUrlInput('')
+            } catch (err) {
+              onToast(err instanceof Error ? err.message : '抓取失败', 'err')
+            } finally {
+              setClipping(false)
+            }
+          }}
+          className="flex flex-wrap items-center gap-2 border-t border-[#1a2232] pt-2.5 text-xs"
+        >
+          <input
+            value={clipUrlInput}
+            onChange={(e) => setClipUrlInput(e.target.value)}
+            placeholder="粘贴任意研报/财经文章 URL，一键提取正文并存入长期档案..."
+            className="flex-1 min-w-[260px] rounded-lg border border-[#243045] bg-[#0b0e14] px-3 py-1.5 text-white placeholder-slate-500 outline-none focus:border-amber-500/60"
+          />
+          <button
+            type="submit"
+            disabled={clipping}
+            className="rounded-lg bg-amber-500/20 border border-amber-500/40 px-3 py-1.5 font-medium text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
+          >
+            {clipping ? '抓取中...' : '一键网页剪藏'}
+          </button>
+        </form>
       </div>
 
       {/* Split Master-Detail Newsroom */}

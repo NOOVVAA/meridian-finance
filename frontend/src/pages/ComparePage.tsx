@@ -22,10 +22,10 @@ interface ComparePageProps {
 const LINE_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#f43f5e', '#06b6d4', '#eab308', '#ec4899']
 
 const PRESETS: { label: string; symbols: string[] }[] = [
-  { label: '全球核心指数', symbols: ['^GSPC', '^IXIC', '000001.SS', '^HSI', '^N225'] },
-  { label: 'AI 科技巨头', symbols: ['NVDA', 'MSFT', 'AAPL', 'GOOGL', 'META', 'TSM'] },
-  { label: '跨资产对冲', symbols: ['^GSPC', 'GC=F', 'CL=F', 'DX-Y.NYB', 'BTC-USD'] },
-  { label: '中概与港股A股', symbols: ['000001.SS', '^HSI', '0700.HK', '9988.HK', '600519.SS', '300750.SZ'] },
+  { label: 'A股宽基指数', symbols: ['000001.SS', '399001.SZ', '399006.SZ', '000688.SS', '000300.SS'] },
+  { label: 'AI与半导体龙头', symbols: ['688981.SS', '688256.SS', '688041.SS', '300308.SZ', '601138.SS'] },
+  { label: '红利防守组合', symbols: ['600900.SS', '601088.SS', '600938.SS', '600036.SS', '601398.SS'] },
+  { label: '消费与新能源核心', symbols: ['600519.SS', '000858.SZ', '300750.SZ', '002594.SZ', '300274.SZ'] },
 ]
 
 function corrColor(val: number | null): { bg: string; text: string } {

@@ -9,285 +9,200 @@ from datetime import datetime, timedelta, timezone
 from .db import db_session, set_setting
 from .sentiment import analyze_news_item
 
+# ─── 100% A股核心宇宙（8大宽基指数 + 32只行业龙头）───────────────────────────
 SYMBOLS_SEED = [
-    # Indices
-    ("^GSPC", "S&P 500", "标普500指数", "US", "index", "宽基指数", "SPX", "USD", 1, 1, 48000, 22.8, 4.9, 1.32, 1),
-    ("^IXIC", "NASDAQ Composite", "纳斯达克综合", "US", "index", "科技指数", "IXIC", "USD", 1, 1, 29000, 31.4, 6.2, 0.78, 2),
-    ("^DJI", "Dow Jones", "道琼斯工业", "US", "index", "蓝筹指数", "DJI", "USD", 1, 1, 16500, 20.1, 4.4, 1.85, 3),
-    ("^RUT", "Russell 2000", "罗素2000小盘", "US", "index", "小盘指数", "RUT", "USD", 1, 1, 3200, 17.5, 2.1, 1.48, 4),
-    ("000001.SS", "SSE Composite", "上证指数", "CN", "index", "宽基指数", "SSE", "CNY", 1, 1, 7200, 13.8, 1.32, 2.75, 5),
-    ("399001.SZ", "SZSE Component", "深证成指", "CN", "index", "宽基指数", "SZSE", "CNY", 1, 1, 4900, 21.4, 2.15, 1.62, 6),
-    ("^HSI", "Hang Seng Index", "恒生指数", "HK", "index", "宽基指数", "HKEX", "HKD", 1, 1, 4600, 9.8, 1.08, 3.85, 7),
-    ("^N225", "Nikkei 225", "日经225指数", "JP", "index", "宽基指数", "TSE", "JPY", 1, 1, 6100, 19.6, 1.92, 1.72, 8),
-    ("^GDAXI", "DAX 40", "德国DAX指数", "EU", "index", "宽基指数", "XETRA", "EUR", 1, 1, 2400, 14.5, 1.68, 2.95, 9),
-    ("^FTSE", "FTSE 100", "英国富时100", "EU", "index", "宽基指数", "LSE", "GBP", 1, 1, 2900, 12.1, 1.75, 3.65, 10),
-    ("^VIX", "CBOE Volatility", "VIX恐慌指数", "US", "index", "波动率", "CBOE", "USD", 1, 1, 0, None, None, None, 11),
-    # Benchmarks / Commodities / FX / Crypto
-    ("GC=F", "Gold Futures", "COMEX黄金", "COMMODITY", "commodity", "贵金属", "COMEX", "USD", 0, 1, 0, None, None, None, 12),
-    ("CL=F", "WTI Crude Oil", "WTI原油", "COMMODITY", "commodity", "能源", "NYMEX", "USD", 0, 1, 0, None, None, None, 13),
-    ("DX-Y.NYB", "US Dollar Index", "美元指数", "FX", "fx", "外汇", "ICE", "USD", 0, 1, 0, None, None, None, 14),
-    ("^TNX", "US 10Y Yield", "10年美债收益率", "FX", "fx", "利率债", "CBOE", "USD", 0, 1, 0, None, None, None, 15),
-    ("BTC-USD", "Bitcoin", "比特币 BTC", "CRYPTO", "crypto", "数字资产", "CRYPTO", "USD", 0, 1, 1950, None, None, None, 16),
-    # Core Equities - US
-    ("NVDA", "NVIDIA Corp.", "英伟达", "US", "equity", "半导体", "NASDAQ", "USD", 0, 1, 3420, 48.2, 41.5, 0.03, 20),
-    ("AAPL", "Apple Inc.", "苹果", "US", "equity", "消费电子", "NASDAQ", "USD", 0, 1, 3680, 33.1, 48.2, 0.42, 21),
-    ("MSFT", "Microsoft Corp.", "微软", "US", "equity", "云与软件", "NASDAQ", "USD", 0, 1, 3310, 34.5, 11.4, 0.72, 22),
-    ("GOOGL", "Alphabet Inc.", "谷歌", "US", "equity", "互联网与AI", "NASDAQ", "USD", 0, 1, 2280, 23.4, 6.8, 0.44, 23),
-    ("AMZN", "Amazon.com Inc.", "亚马逊", "US", "equity", "云与电商", "NASDAQ", "USD", 0, 1, 2360, 41.2, 8.9, None, 24),
-    ("META", "Meta Platforms", "Meta平台", "US", "equity", "互联网与AI", "NASDAQ", "USD", 0, 1, 1620, 27.6, 9.1, 0.31, 25),
-    ("TSLA", "Tesla Inc.", "特斯拉", "US", "equity", "新能源车", "NASDAQ", "USD", 0, 1, 1180, 82.4, 15.2, None, 26),
-    ("TSM", "TSMC ADR", "台积电", "US", "equity", "半导体", "NYSE", "USD", 0, 1, 1020, 26.8, 7.6, 1.38, 27),
-    ("JPM", "JPMorgan Chase", "摩根大通", "US", "equity", "金融银行", "NYSE", "USD", 0, 1, 710, 13.6, 2.05, 2.08, 28),
-    ("LLY", "Eli Lilly", "礼来制药", "US", "equity", "医药生物", "NYSE", "USD", 0, 1, 790, 58.2, 46.0, 0.65, 29),
-    ("XOM", "Exxon Mobil", "埃克森美孚", "US", "equity", "能源", "NYSE", "USD", 0, 1, 515, 14.2, 1.92, 3.25, 30),
-    ("BABA", "Alibaba ADR", "阿里巴巴", "US", "equity", "互联网与AI", "NYSE", "USD", 0, 1, 245, 14.8, 1.65, 1.15, 31),
-    # Core Equities - China A-Shares & HK
-    ("600519.SS", "Kweichow Moutai", "贵州茅台", "CN", "equity", "消费白酒", "SSE", "CNY", 0, 1, 272, 22.4, 8.4, 2.15, 40),
-    ("300750.SZ", "CATL", "宁德时代", "CN", "equity", "新能源车", "SZSE", "CNY", 0, 1, 165, 23.8, 4.9, 1.42, 41),
-    ("601318.SS", "Ping An Insurance", "中国平安", "CN", "equity", "金融银行", "SSE", "CNY", 0, 1, 138, 8.9, 1.05, 4.55, 42),
-    ("600036.SS", "China Merchants Bank", "招商银行", "CN", "equity", "金融银行", "SSE", "CNY", 0, 1, 142, 6.8, 0.98, 5.12, 43),
-    ("0700.HK", "Tencent Holdings", "腾讯控股", "HK", "equity", "互联网与AI", "HKEX", "HKD", 0, 1, 520, 18.6, 4.1, 0.85, 44),
-    ("9988.HK", "Alibaba HK", "阿里巴巴-W", "HK", "equity", "互联网与AI", "HKEX", "HKD", 0, 1, 248, 14.2, 1.58, 1.12, 45),
-    ("3690.HK", "Meituan", "美团-W", "HK", "equity", "本地消费", "HKEX", "HKD", 0, 1, 145, 21.5, 5.2, None, 46),
-    ("1211.HK", "BYD Company", "比亚迪股份", "HK", "equity", "新能源车", "HKEX", "HKD", 0, 1, 118, 22.1, 4.8, 1.25, 47),
+    # Major A-Share Indices
+    ("000001.SS", "SSE Composite", "上证指数", "CN", "index", "宽基指数", "SSE", "CNY", 1, 1, 52000, 14.2, 1.34, 2.75, 1),
+    ("399001.SZ", "SZSE Component", "深证成指", "CN", "index", "宽基指数", "SZSE", "CNY", 1, 1, 34000, 22.8, 2.18, 1.65, 2),
+    ("399006.SZ", "ChiNext Index", "创业板指", "CN", "index", "成长指数", "SZSE", "CNY", 1, 1, 12800, 31.5, 3.65, 0.92, 3),
+    ("000688.SS", "STAR 50", "科创50", "CN", "index", "硬科技指数", "SSE", "CNY", 1, 1, 6400, 48.2, 4.10, 0.58, 4),
+    ("000300.SS", "CSI 300", "沪深300", "CN", "index", "蓝筹指数", "SSE", "CNY", 1, 1, 46000, 12.6, 1.31, 3.10, 5),
+    ("000905.SS", "CSI 500", "中证500", "CN", "index", "中盘指数", "SSE", "CNY", 1, 1, 13200, 24.1, 1.72, 1.85, 6),
+    ("000852.SS", "CSI 1000", "中证1000", "CN", "index", "小盘指数", "SSE", "CNY", 1, 1, 11800, 36.4, 2.08, 1.15, 7),
+    ("000016.SS", "SSE 50", "上证50", "CN", "index", "核心资产", "SSE", "CNY", 1, 1, 21500, 10.9, 1.18, 3.92, 8),
+    # 白酒消费
+    ("600519.SS", "Kweichow Moutai", "贵州茅台", "CN", "equity", "白酒消费", "SSE", "CNY", 0, 1, 1920, 22.4, 8.2, 2.45, 11),
+    ("000858.SZ", "Wuliangye", "五粮液", "CN", "equity", "白酒消费", "SZSE", "CNY", 0, 1, 560, 17.2, 4.1, 3.58, 12),
+    ("000568.SZ", "Luzhou Laojiao", "泸州老窖", "CN", "equity", "白酒消费", "SZSE", "CNY", 0, 1, 210, 15.8, 4.6, 3.95, 13),
+    ("603288.SS", "Haitian Flavouring", "海天味业", "CN", "equity", "白酒消费", "SSE", "CNY", 0, 1, 245, 36.5, 7.8, 1.62, 14),
+    # 新能源与电池
+    ("300750.SZ", "CATL", "宁德时代", "CN", "equity", "新能源", "SZSE", "CNY", 0, 1, 1180, 21.6, 4.7, 1.95, 15),
+    ("002594.SZ", "BYD", "比亚迪", "CN", "equity", "新能源", "SZSE", "CNY", 0, 1, 860, 22.4, 5.1, 1.12, 16),
+    ("601012.SS", "LONGi Green", "隆基绿能", "CN", "equity", "新能源", "SSE", "CNY", 0, 1, 145, 38.0, 2.2, 0.85, 17),
+    ("300274.SZ", "Sungrow Power", "阳光电源", "CN", "equity", "新能源", "SZSE", "CNY", 0, 1, 185, 17.8, 4.9, 1.48, 18),
+    # 银行金融
+    ("600036.SS", "China Merchants Bank", "招商银行", "CN", "equity", "银行金融", "SSE", "CNY", 0, 1, 980, 6.8, 0.96, 5.12, 19),
+    ("601398.SS", "ICBC", "工商银行", "CN", "equity", "银行金融", "SSE", "CNY", 0, 1, 2320, 6.2, 0.64, 5.38, 20),
+    ("601318.SS", "Ping An Insurance", "中国平安", "CN", "equity", "银行金融", "SSE", "CNY", 0, 1, 960, 8.9, 1.02, 4.65, 21),
+    # 券商财富
+    ("300059.SZ", "Eastmoney", "东方财富", "CN", "equity", "券商财富", "SZSE", "CNY", 0, 1, 385, 39.2, 4.8, 0.28, 22),
+    ("600030.SS", "CITIC Securities", "中信证券", "CN", "equity", "券商财富", "SSE", "CNY", 0, 1, 420, 19.5, 1.52, 1.92, 23),
+    # 半导体芯片
+    ("688981.SS", "SMIC", "中芯国际", "CN", "equity", "半导体", "SSE", "CNY", 0, 1, 720, 92.0, 4.8, None, 24),
+    ("688256.SS", "Cambricon", "寒武纪", "CN", "equity", "半导体", "SSE", "CNY", 0, 1, 260, 180.0, 38.0, None, 25),
+    ("688041.SS", "Hygon Info", "海光信息", "CN", "equity", "半导体", "SSE", "CNY", 0, 1, 310, 145.0, 14.5, 0.12, 26),
+    ("603501.SS", "Will Semi", "韦尔股份", "CN", "equity", "半导体", "SSE", "CNY", 0, 1, 132, 34.8, 5.2, 0.26, 27),
+    # AI算力与通信
+    ("300308.SZ", "Innolight", "中际旭创", "CN", "equity", "AI算力", "SZSE", "CNY", 0, 1, 168, 29.4, 8.1, 0.35, 28),
+    ("601138.SS", "Foxconn Industrial", "工业富联", "CN", "equity", "AI算力", "SSE", "CNY", 0, 1, 465, 18.9, 3.1, 2.42, 29),
+    # 医药生物
+    ("600276.SS", "Hengrui Pharma", "恒瑞医药", "CN", "equity", "医药生物", "SSE", "CNY", 0, 1, 315, 52.6, 6.9, 0.42, 30),
+    ("300760.SZ", "Mindray", "迈瑞医疗", "CN", "equity", "医药生物", "SZSE", "CNY", 0, 1, 325, 26.8, 8.6, 2.15, 31),
+    ("603259.SS", "WuXi AppTec", "药明康德", "CN", "equity", "医药生物", "SSE", "CNY", 0, 1, 165, 16.4, 2.8, 1.92, 32),
+    # 电力红利与资源
+    ("600900.SS", "Yangtze Power", "长江电力", "CN", "equity", "电力红利", "SSE", "CNY", 0, 1, 710, 21.8, 3.4, 3.28, 33),
+    ("601088.SS", "China Shenhua", "中国神华", "CN", "equity", "资源能源", "SSE", "CNY", 0, 1, 820, 13.8, 1.95, 5.45, 34),
+    ("600938.SS", "CNOOC", "中国海油", "CN", "equity", "资源能源", "SSE", "CNY", 0, 1, 1350, 9.4, 1.82, 4.82, 35),
+    ("601899.SS", "Zijin Mining", "紫金矿业", "CN", "equity", "资源能源", "SSE", "CNY", 0, 1, 455, 14.6, 3.6, 1.95, 36),
+    # 高端制造与消费电子
+    ("000333.SZ", "Midea Group", "美的集团", "CN", "equity", "高端制造", "SZSE", "CNY", 0, 1, 560, 13.5, 2.9, 4.35, 37),
+    ("002475.SZ", "Luxshare", "立讯精密", "CN", "equity", "高端制造", "SZSE", "CNY", 0, 1, 295, 22.8, 4.4, 0.78, 38),
+    ("601127.SS", "Seres", "赛力斯", "CN", "equity", "高端制造", "SSE", "CNY", 0, 1, 210, 32.5, 13.2, None, 39),
+    ("300124.SZ", "Inovance", "汇川技术", "CN", "equity", "高端制造", "SZSE", "CNY", 0, 1, 168, 30.2, 6.1, 0.76, 40),
 ]
 
 BASE_PRICES: dict[str, tuple[float, float, float]] = {
-    # symbol: (current_price_anchor, daily_vol, annual_drift)
-    "^GSPC": (6125.4, 0.0095, 0.14),
-    "^IXIC": (20185.6, 0.0125, 0.18),
-    "^DJI": (44280.3, 0.0082, 0.10),
-    "^RUT": (2318.5, 0.0135, 0.08),
-    "000001.SS": (3462.8, 0.0105, 0.07),
-    "399001.SZ": (10895.2, 0.0135, 0.06),
-    "^HSI": (21420.5, 0.0145, 0.12),
-    "^N225": (39680.0, 0.0125, 0.13),
-    "^GDAXI": (20845.2, 0.0102, 0.11),
-    "^FTSE": (8412.6, 0.0080, 0.06),
-    "^VIX": (14.85, 0.045, -0.05),
-    "GC=F": (2786.4, 0.0095, 0.19),
-    "CL=F": (72.35, 0.0185, -0.03),
-    "DX-Y.NYB": (105.62, 0.0042, 0.02),
-    "^TNX": (4.24, 0.014, 0.01),
-    "BTC-USD": (98450.0, 0.028, 0.42),
-    "NVDA": (148.6, 0.026, 0.45),
-    "AAPL": (246.8, 0.014, 0.18),
-    "MSFT": (448.2, 0.014, 0.16),
-    "GOOGL": (196.4, 0.016, 0.20),
-    "AMZN": (224.8, 0.017, 0.22),
-    "META": (638.5, 0.019, 0.28),
-    "TSLA": (382.4, 0.032, 0.24),
-    "TSM": (208.9, 0.021, 0.30),
-    "JPM": (254.6, 0.013, 0.19),
-    "LLY": (868.4, 0.018, 0.24),
-    "XOM": (118.2, 0.014, 0.06),
-    "BABA": (106.4, 0.024, 0.14),
-    "600519.SS": (1568.5, 0.015, 0.04),
-    "300750.SZ": (268.4, 0.022, 0.18),
-    "601318.SS": (56.8, 0.016, 0.14),
+    "000001.SS": (3557.74, 0.011, 0.08),
+    "399001.SZ": (10895.2, 0.014, 0.09),
+    "399006.SZ": (2248.6, 0.019, 0.14),
+    "000688.SS": (1024.5, 0.022, 0.18),
+    "000300.SS": (4012.8, 0.011, 0.09),
+    "000905.SS": (5965.4, 0.015, 0.10),
+    "000852.SS": (6280.3, 0.018, 0.12),
+    "000016.SS": (2715.6, 0.010, 0.07),
+    "600519.SS": (1531.49, 0.015, 0.04),
+    "000858.SZ": (146.2, 0.017, 0.05),
+    "000568.SZ": (142.8, 0.019, 0.06),
+    "603288.SS": (44.6, 0.016, 0.03),
+    "300750.SZ": (268.4, 0.023, 0.22),
+    "002594.SZ": (294.2, 0.022, 0.24),
+    "601012.SS": (18.6, 0.026, -0.05),
+    "300274.SZ": (89.4, 0.028, 0.18),
     "600036.SS": (39.6, 0.014, 0.16),
-    "0700.HK": (456.2, 0.019, 0.22),
-    "9988.HK": (104.8, 0.023, 0.15),
-    "3690.HK": (168.4, 0.027, 0.21),
-    "1211.HK": (296.8, 0.022, 0.24),
+    "601398.SS": (6.72, 0.011, 0.18),
+    "601318.SS": (56.8, 0.016, 0.14),
+    "300059.SZ": (25.4, 0.031, 0.26),
+    "600030.SS": (29.8, 0.024, 0.18),
+    "688981.SS": (96.5, 0.034, 0.32),
+    "688256.SS": (612.0, 0.042, 0.48),
+    "688041.SS": (134.5, 0.035, 0.36),
+    "603501.SS": (108.6, 0.026, 0.16),
+    "300308.SZ": (148.2, 0.036, 0.38),
+    "601138.SS": (23.8, 0.028, 0.24),
+    "600276.SS": (49.5, 0.019, 0.08),
+    "300760.SZ": (268.0, 0.018, 0.09),
+    "603259.SS": (58.2, 0.027, 0.12),
+    "600900.SS": (29.4, 0.010, 0.14),
+    "601088.SS": (41.2, 0.014, 0.16),
+    "600938.SS": (28.6, 0.016, 0.18),
+    "601899.SS": (17.2, 0.022, 0.20),
+    "000333.SZ": (74.5, 0.015, 0.17),
+    "002475.SZ": (41.2, 0.025, 0.18),
+    "601127.SS": (132.6, 0.035, 0.26),
+    "300124.SZ": (62.8, 0.023, 0.14),
 }
 
 DEFAULT_RSS_SOURCES = [
-    ("Yahoo Finance Headlines", "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC,%5EIXIC,NVDA,AAPL,MSFT&region=US&lang=en-US", "US", "market", 1),
-    ("MarketWatch Top Stories", "https://feeds.content.dowjones.io/public/rss/mw_topstories", "US", "market", 1),
-    ("CNBC Markets", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258", "US", "macro", 1),
-    ("CNBC Technology", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=19854910", "US", "tech", 1),
-    ("BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml", "GLOBAL", "macro", 1),
-    ("Investing.com News", "https://www.investing.com/rss/news.rss", "GLOBAL", "market", 1),
+    ("东方财富 7×24 快讯（内置直连）", "builtin://eastmoney-7x24", "CN", "market", 1),
+    ("新浪财经 7×24 直播（内置直连）", "builtin://sina-7x24", "CN", "macro", 1),
+    ("BBC 中文财经/全球", "https://feeds.bbci.co.uk/news/business/rss.xml", "GLOBAL", "macro", 1),
+    ("CNBC Markets", "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258", "GLOBAL", "macro", 1),
+    ("Investing.com 市场资讯", "https://www.investing.com/rss/news.rss", "GLOBAL", "market", 1),
+]
+
+DEFAULT_KEYWORDS = [
+    ("降准降息", "宏观"),
+    ("人工智能", "题材"),
+    ("半导体", "行业"),
+    ("回购", "公告"),
+    ("分红", "红利"),
+    ("业绩预增", "财报"),
+    ("固态电池", "题材"),
+    ("光模块", "AI算力"),
+    ("北向资金", "资金"),
 ]
 
 SEED_NEWS = [
     {
-        "title": "AI算力基础设施资本开支超预期，英伟达与台积电领涨全球半导体板块",
-        "summary": "四大云厂商最新指引显示2027财年数据中心资本开支同比仍将保持两位数增长，高带宽内存与先进封装产能维持紧平衡，NVDA、TSM 股价双双走强。",
-        "source": "Meridian 市场观察",
-        "region": "US",
-        "url": "https://finance.yahoo.com/quote/NVDA",
-        "hours_ago": 0.4,
+        "title": "国产算力与半导体产业链持续活跃，中芯国际、寒武纪获资金关注",
+        "summary": "随着大模型推理需求快速增长与自主可控政策推进，科创50指数成交额显著放大，先进封装及AI芯片龙头成为市场核心主线。",
+        "source": "A股盘面观察",
+        "region": "CN",
+        "url": "https://quote.eastmoney.com/",
+        "hours_ago": 0.5,
     },
     {
-        "title": "美联储会议纪要偏鸽派，市场对明年上半年降息预期升温",
-        "summary": "纪要指出核心通胀粘性较此前明显缓解，劳动力市场逐步回归均衡区间，10年期美债收益率回落至4.24%附近，黄金与成长股获得提振。",
-        "source": "宏观快讯",
-        "region": "US",
-        "url": "https://www.federalreserve.gov/",
-        "hours_ago": 1.1,
-    },
-    {
-        "title": "港股科技龙头资金净流入显著扩大，腾讯与恒生指数放量反弹",
-        "summary": "南向资金连续多个交易日净买入互联网核心资产，市场聚焦游戏流水回暖、广告AI提效以及回购注销节奏对ROE的长期拉动。",
-        "source": "亚太市场追踪",
-        "region": "HK",
-        "url": "https://www.hkex.com.hk/",
-        "hours_ago": 2.0,
-    },
-    {
-        "title": "COMEX黄金高位震荡走强，央行购金与避险需求构成长期支撑",
-        "summary": "尽管美元指数在105附近维持韧性，但全球多国央行持续增持黄金储备及财政赤字担忧推动金价站稳2780美元关口上方。",
-        "source": "大宗商品日报",
-        "region": "GLOBAL",
-        "url": "https://finance.yahoo.com/quote/GC=F",
-        "hours_ago": 3.2,
-    },
-    {
-        "title": "A股高股息金融板块走势稳健，招商银行与中国平安获长线资金关注",
-        "summary": "低利率环境下保险与银行板块的股息率优势突出，上证指数围绕3460点区间蓄势，机构配置向盈利确定性较高的资产集中。",
-        "source": "中国市场观察",
+        "title": "高股息红利资产配置价值凸显，长江电力、中国神华与国有大行走势稳健",
+        "summary": "10年期国债收益率维持低位运行，保险资金与社保等长线机构持续增配股息率高于4%的优质红利龙头，上证50抗跌属性突出。",
+        "source": "机构策略追踪",
         "region": "CN",
         "url": "https://www.sse.com.cn/",
-        "hours_ago": 4.5,
+        "hours_ago": 1.6,
     },
     {
-        "title": "WTI原油承压回落，OPEC+供应预期与需求放缓博弈加剧",
-        "summary": "最新库存报告显示商业原油库存超预期累库，市场评估明年全球制造业复苏斜率与非OPEC产油国增量对油价中枢的影响。",
-        "source": "能源与宏观",
-        "region": "GLOBAL",
-        "url": "https://finance.yahoo.com/quote/CL=F",
-        "hours_ago": 5.8,
+        "title": "央行流动性投放保持充裕，市场聚焦明年财政发力与社融回升斜率",
+        "summary": "宏观研究指出，制造业PMI连续运行于荣枯线上方，后续促消费与设备更新政策落地将对顺周期、白酒消费与高端制造形成盈利支撑。",
+        "source": "宏观快讯",
+        "region": "CN",
+        "url": "https://www.pbc.gov.cn/",
+        "hours_ago": 3.0,
     },
     {
-        "title": "Nvidia, Microsoft Lead Nasdaq Rally as Cloud AI Demand Beats Forecasts",
-        "summary": "Institutional inflows accelerated into large-cap technology stocks after enterprise software and semiconductor checks signaled strong demand for inference clusters heading into next quarter.",
-        "source": "Yahoo Finance",
-        "region": "US",
-        "url": "https://finance.yahoo.com/quote/%5EIXIC",
-        "hours_ago": 7.1,
-    },
-    {
-        "title": "European Equities Mixed Amid Tariff Uncertainty and Industrial Slowdown",
-        "summary": "DAX and FTSE 100 traded in narrow ranges as investors weighed global trade tariff risks against improving consumer sentiment and easing energy input costs.",
-        "source": "BBC Business",
-        "region": "EU",
-        "url": "https://www.bbc.com/news/business",
-        "hours_ago": 9.4,
-    },
-    {
-        "title": "新能源产业链库存去化接近尾声，宁德时代与比亚迪海外订单增长",
-        "summary": "储能电芯需求维持高景气，头部电池厂商产能利用率回升带动盈利能力修复，海外本地化产能逐步释放。",
+        "title": "储能与动力电池排产回暖，宁德时代、阳光电源海外订单增速超预期",
+        "summary": "国内新能源装机保持高景气叠加海外大储需求爆发，龙头电池厂产能利用率稳步回升，行业盈利中枢有望迎来拐点。",
         "source": "产业深度",
         "region": "CN",
         "url": "https://www.szse.cn/",
-        "hours_ago": 11.2,
-    },
-    {
-        "title": "Bitcoin Consolidates Near $98,000 as Institutional ETF Flows Stay Resilient",
-        "summary": "Digital asset markets showed constructive accumulation despite short-term volatility spikes, with spot ETF net inflows providing a steady structural bid.",
-        "source": "Global Markets Desk",
-        "region": "GLOBAL",
-        "url": "https://finance.yahoo.com/quote/BTC-USD",
-        "hours_ago": 13.6,
-    },
-    {
-        "title": "日经225指数受益日元偏弱及企业治理改革，外资持续关注日本制造业",
-        "summary": "东证推动的PBR改善计划持续发酵，回购与分红提升叠加半导体设备出口增长，为日股中期表现提供基本面支撑。",
-        "source": "亚太市场追踪",
-        "region": "JP",
-        "url": "https://finance.yahoo.com/quote/%5EN225",
-        "hours_ago": 16.0,
-    },
-    {
-        "title": "消费板块估值回归历史均值下沿，茅台等核心资产批价企稳引发关注",
-        "summary": "随着渠道库存消化与旺季动销临近，市场关注白酒与可选消费龙头在宏观政策发力后的盈利预测上修空间。",
-        "source": "中国市场观察",
-        "region": "CN",
-        "url": "https://finance.yahoo.com/quote/600519.SS",
-        "hours_ago": 20.5,
+        "hours_ago": 4.8,
     },
 ]
 
 SEED_ARCHIVES = [
     {
-        "title": "2026-2027 全球AI算力基础设施长期投资框架",
+        "title": "A股核心主线：红利底仓 + 硬科技进攻的哑铃配置框架",
         "category": "thesis",
-        "tickers": ["NVDA", "TSM", "MSFT", "AMZN"],
-        "tags": ["AI科技", "长期主线", "半导体", "资本开支"],
+        "tickers": ["600900.SS", "600036.SS", "688981.SS", "300308.SZ"],
+        "tags": ["资产配置", "哑铃策略", "A股主线"],
         "conviction": "high",
         "stance": "bullish",
-        "entry_price": 122.0,
-        "target_price": 175.0,
-        "summary": "从训练集群向推理集群切换阶段，先进封装 CoWoS、HBM4 与电力散热仍是决定龙头定价权的核心瓶颈。",
-        "content": """## 核心逻辑
-1. **需求侧结构变化**：大厂 AI Capex 从早期的军备竞赛转向可量化 ROI 的云推理与 Agent 工作流，生命周期更长。
-2. **供给侧护城河**：`TSM` 先进制程与封装产能、`NVDA` CUDA 软件生态与互联架构共同维持高毛利中枢。
-3. **关键跟踪指标**：
-   - 北美四大云厂商季度 Capex 增速是否维持 >20%
-   - 推理算力占总营收比重变化
-   - 数据中心电力瓶颈与液冷渗透率
-
-## 主要风险
-- 下游 AI 应用商业化节奏慢于硬件折旧周期
-- 出口管制升级与定制 ASIC 份额蚕食
-- 估值高位对无风险利率（10Y 美债）上行的敏感度
-
-## 操作纪律
-维持核心仓位底仓跟踪，若出现宏观流动性冲击导致 `NVDA` 回调至 20 周均线附近且基本面未变，作为分批加仓观察区。""",
+        "entry_price": 29.0,
+        "target_price": 34.0,
+        "summary": "低利率周期下，用高股息红利资产锁定现金流安全垫，用半导体与AI算力龙头获取估值弹性。",
+        "content": """## 策略逻辑
+1. **防守端（红利底仓）**：配置 `长江电力`、`工商银行`、`中国神华`、`招商银行`，核心锚点是 **10Y 国债收益率 vs 股息率利差**。
+2. **进攻端（新质生产力）**：聚焦 `中芯国际`、`海光信息`、`中际旭创` 等具备真实业绩兑现或国产替代壁垒的硬科技龙头。
+3. **动态再平衡纪律**：
+   - 当红利指数短期拥挤度过高、成交占比显著上升时，适当止盈切换至超跌成长；
+   - 当科创50情绪狂热、RSI(14) > 75 且偏离 MA20 过大时，回归均衡仓位。""",
     },
     {
-        "title": "全球利率中枢与黄金长期配置备忘录",
-        "category": "macro",
-        "tickers": ["GC=F", "^TNX", "DX-Y.NYB"],
-        "tags": ["宏观政策", "黄金", "资产配置", "美债"],
-        "conviction": "high",
-        "stance": "bullish",
-        "entry_price": 2380.0,
-        "target_price": 3000.0,
-        "summary": "黄金定价框架已从单一“实际利率反向指标”演变为“主权信用对冲 + 央行储备多元化 + 实际利率”三因子共振。",
-        "content": """## 宏观观察
-传统上黄金与 10Y 美债实际利率高度负相关，但 2023 年以来出现显著背离：
-- **央行购金**：新兴市场央行持续提升黄金外汇储备占比，提供长期低波动买盘。
-- **财政赤字扩张**：美国高赤字率抬升长端美债期限溢价，削弱单一法币储备吸引力。
-- **组合对冲价值**：在股债双杀或地缘风险脉冲时，黄金能有效降低组合最大回撤。
-
-## 跟踪清单
-- [ ] 月度世界黄金协会央行净购金数据
-- [ ] 美国财政部季度再融资公告 (QRA)
-- [ ] 美联储资产负债表 QT 缩表节奏""",
-    },
-    {
-        "title": "港股互联网龙头回购回报率与现金流折价复盘",
-        "category": "earnings",
-        "tickers": ["0700.HK", "9988.HK", "^HSI"],
-        "tags": ["港股", "股东回报", "回购", "互联网"],
-        "conviction": "medium",
-        "stance": "bullish",
-        "entry_price": 388.0,
-        "target_price": 520.0,
-        "summary": "当成长型互联网企业进入成熟现金牛阶段，持续注销式回购+分红将显著抬升 EPS 复合增速与估值底。",
-        "content": """## 财务对比要点
-- `0700.HK`：视频号商业化与长青游戏稳定高毛利现金流，回购金额持续覆盖大股东减持压力。
-- `9988.HK`：估值处于历史低位区间，云计算与国际电商改善度决定估值修复斜率。
-
-## 估值锚
-| 标的 | 当前关注点 | 风险因素 |
-| --- | --- | --- |
-| 0700.HK | AI广告转化率、游戏版号与流水 | 宏观消费增速 |
-| 9988.HK | GMV份额企稳、云利润率 | 电商竞争加剧 |""",
-    },
-    {
-        "title": "跨市场每周复盘模板：流动性、宽度与情绪监测",
+        "title": "A股每日盘后复盘检查清单模板",
         "category": "memo",
-        "tickers": ["^GSPC", "000001.SS", "^VIX"],
-        "tags": ["方法论", "复盘模板", "风控"],
-        "conviction": "medium",
+        "tickers": ["000001.SS", "399006.SZ", "000688.SS"],
+        "tags": ["复盘模板", "纪律", "风控"],
+        "conviction": "high",
         "stance": "neutral",
         "entry_price": None,
         "target_price": None,
-        "summary": "建立长期信息沉淀习惯：每周末记录三大市场宽度、利率汇率拐点与重大事件催化，避免被日内噪音干扰。",
-        "content": """## 周度检查表
-1. **利率与汇率**：10Y美债是否突破关键区间？DXY 趋势方向如何？
-2. **市场宽度**：标普500与纳指是否出现权重股独涨、小盘股掉队？
-3. **情绪指标**：VIX 是否高于 20？新闻情感分数是否极端乐观或恐慌？
-4. **核心持仓验证**：本周是否有改变长期逻辑的新闻或财报？如果没有，保持耐心。""",
+        "summary": "每天收盘后花 5 分钟沉淀：看量能、看宽度、看主线持续性、看重大公告。",
+        "content": """## 收盘五问
+1. **两市总成交额** 是否放量站上关键阈值？
+2. **市场风格**：今天是上证50/红利占优，还是创业板指/科创50小盘成长占优？
+3. **主线板块**：领涨方向有无连续 3 日资金承接？
+4. **持仓风控**：是否有个股跌破 MA20 或触发止盈/止损预警？
+5. **明日催化**：有无重磅宏观数据（PMI/CPI/社融）或龙头财报公告？""",
     },
 ]
 
+SEED_PORTFOLIO = [
+    ("600519.SS", "贵州茅台", 100, 1480.0, "长期消费现金流底仓"),
+    ("300750.SZ", "宁德时代", 300, 248.0, "新能源全球龙头跟踪"),
+    ("600036.SS", "招商银行", 2000, 36.2, "高股息银行配置"),
+    ("688981.SS", "中芯国际", 500, 88.5, "半导体自主可控核心"),
+]
 
-def _generate_trading_dates(n_days: int = 260) -> list[str]:
+
+def _generate_trading_dates(n_days: int = 130) -> list[str]:
     dates: list[str] = []
     cur = datetime.now(timezone.utc).date()
     while len(dates) < n_days:
@@ -302,11 +217,9 @@ def _generate_ohlcv_series(symbol: str, anchor: float, daily_vol: float, annual_
     rng = random.Random(int(hashlib.md5(symbol.encode()).hexdigest()[:8], 16))
     n = len(dates)
     mu = annual_drift / 252.0
-    # Generate log path forward, then scale so final close equals anchor
     path = [1.0]
     for i in range(1, n):
-        # slight regime waves
-        wave = math.sin(i / 28.0) * daily_vol * 0.28
+        wave = math.sin(i / 24.0) * daily_vol * 0.25
         shock = rng.gauss(mu + wave, daily_vol)
         path.append(path[-1] * math.exp(shock))
     scale = anchor / path[-1]
@@ -315,19 +228,14 @@ def _generate_ohlcv_series(symbol: str, anchor: float, daily_vol: float, annual_
     rows = []
     for i, d in enumerate(dates):
         c = closes[i]
-        prev_c = closes[i - 1] if i > 0 else c * (1.0 - rng.gauss(0, daily_vol * 0.4))
-        gap = rng.gauss(0, daily_vol * 0.22)
-        o = prev_c * (1.0 + gap)
-        spread = abs(rng.gauss(0, daily_vol * 0.65))
+        prev_c = closes[i - 1] if i > 0 else c * (1.0 - rng.gauss(0, daily_vol * 0.35))
+        o = prev_c * (1.0 + rng.gauss(0, daily_vol * 0.2))
+        spread = abs(rng.gauss(0, daily_vol * 0.6))
         h = max(o, c) * (1.0 + spread * 0.6)
         l = min(o, c) * (1.0 - spread * 0.6)
-        if symbol == "^VIX":
-            o, h, l, c = max(9.5, o), max(10.0, h), max(9.0, l), max(9.5, c)
-        base_vol = 2_500_000 if "^" in symbol or "=" in symbol else 18_000_000
-        vol_mult = 1.0 + abs(c - prev_c) / max(prev_c, 1e-6) * 28.0
-        vol = round(base_vol * vol_mult * rng.uniform(0.65, 1.45), 0)
-        prec = 2 if anchor >= 10 else 4
-        rows.append((symbol, d, round(o, prec), round(h, prec), round(l, prec), round(c, prec), vol))
+        base_vol = 280_000_000 if symbol.startswith(("000", "399")) else 18_000_000
+        vol = round(base_vol * rng.uniform(0.65, 1.45), 0)
+        rows.append((symbol, d, round(o, 2), round(h, 2), round(l, 2), round(c, 2), vol))
     return rows
 
 
@@ -347,35 +255,40 @@ def seed_database_if_empty() -> None:
                 SYMBOLS_SEED,
             )
 
-            dates = _generate_trading_dates(260)
+            dates = _generate_trading_dates(120)
+            all_bars: list[tuple] = []
+            all_quotes: list[tuple] = []
             for sym_row in SYMBOLS_SEED:
                 sym = sym_row[0]
-                anchor, dvol, drift = BASE_PRICES.get(sym, (100.0, 0.015, 0.1))
+                anchor, dvol, drift = BASE_PRICES.get(sym, (50.0, 0.02, 0.1))
                 bars = _generate_ohlcv_series(sym, anchor, dvol, drift, dates)
-                conn.executemany(
-                    "INSERT OR REPLACE INTO ohlcv (symbol, date, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    bars,
-                )
+                all_bars.extend(bars)
                 last_bar = bars[-1]
                 prev_bar = bars[-2]
                 price = last_bar[5]
                 prev_close = prev_bar[5]
-                chg = round(price - prev_close, 4)
+                chg = round(price - prev_close, 2)
                 chg_pct = round((chg / prev_close) * 100.0, 2) if prev_close else 0.0
-                w52_high = max(b[3] for b in bars)
-                w52_low = min(b[4] for b in bars)
-                conn.execute(
-                    """
-                    INSERT OR REPLACE INTO quotes
-                    (symbol, price, prev_close, open_price, high, low, change, change_pct, volume,
-                     week52_high, week52_low, source, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'seed', ?)
-                    """,
-                    (
-                        sym, price, prev_close, last_bar[2], last_bar[3], last_bar[4],
-                        chg, chg_pct, last_bar[6], w52_high, w52_low, now_iso,
-                    ),
-                )
+                all_quotes.append((
+                    sym, price, prev_close, last_bar[2], last_bar[3], last_bar[4],
+                    chg, chg_pct, last_bar[6], max(b[3] for b in bars), min(b[4] for b in bars),
+                    "seed", now_iso,
+                ))
+
+            # Single batched pipeline write (fast on Turso cloud!)
+            conn.executemany(
+                """
+                INSERT OR REPLACE INTO quotes
+                (symbol, price, prev_close, open_price, high, low, change, change_pct, volume,
+                 week52_high, week52_low, source, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                all_quotes,
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO ohlcv (symbol, date, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                all_bars,
+            )
 
         if conn.execute("SELECT COUNT(*) AS c FROM rss_sources").fetchone()["c"] == 0:
             conn.executemany(
@@ -383,56 +296,67 @@ def seed_database_if_empty() -> None:
                 DEFAULT_RSS_SOURCES,
             )
 
+        if conn.execute("SELECT COUNT(*) AS c FROM watch_keywords").fetchone()["c"] == 0:
+            conn.executemany(
+                "INSERT OR IGNORE INTO watch_keywords (keyword, category, enabled, hit_count, created_at) VALUES (?, ?, 1, 0, ?)",
+                [(kw, cat, now_iso) for kw, cat in DEFAULT_KEYWORDS],
+            )
+
         if conn.execute("SELECT COUNT(*) AS c FROM news").fetchone()["c"] == 0:
             now_dt = datetime.now(timezone.utc)
+            news_rows = []
             for item in SEED_NEWS:
                 uid = hashlib.sha256(f"{item['title']}|{item['source']}".encode()).hexdigest()[:24]
                 analysis = analyze_news_item(item["title"], item["summary"])
                 pub_dt = (now_dt - timedelta(hours=item["hours_ago"])).isoformat()
-                conn.execute(
-                    """
-                    INSERT OR IGNORE INTO news
-                    (uid, title, title_zh, summary, url, source, region, category,
-                     sentiment_label, sentiment_score, tickers, tags, published_at, fetched_at, is_bookmarked, is_live)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
-                    """,
-                    (
-                        uid,
-                        item["title"],
-                        item["title"],
-                        item["summary"],
-                        item["url"],
-                        item["source"],
-                        item["region"],
-                        analysis["category"],
-                        analysis["sentiment_label"],
-                        analysis["sentiment_score"],
-                        json.dumps(analysis["tickers"], ensure_ascii=False),
-                        json.dumps(analysis["tags"], ensure_ascii=False),
-                        pub_dt,
-                        now_iso,
-                    ),
-                )
+                news_rows.append((
+                    uid, item["title"], item["title"], item["summary"], item["url"],
+                    item["source"], item["region"], analysis["category"],
+                    analysis["sentiment_label"], analysis["sentiment_score"],
+                    json.dumps(analysis["tickers"], ensure_ascii=False),
+                    json.dumps(analysis["tags"], ensure_ascii=False),
+                    pub_dt, now_iso,
+                ))
+            conn.executemany(
+                """
+                INSERT OR IGNORE INTO news
+                (uid, title, title_zh, summary, url, source, region, category,
+                 sentiment_label, sentiment_score, tickers, tags, published_at, fetched_at, is_bookmarked, is_live)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0)
+                """,
+                news_rows,
+            )
 
         if conn.execute("SELECT COUNT(*) AS c FROM archives").fetchone()["c"] == 0:
+            arch_rows = []
             for idx, a in enumerate(SEED_ARCHIVES):
-                ts = (datetime.now(timezone.utc) - timedelta(days=idx * 3 + 1)).isoformat()
-                conn.execute(
-                    """
-                    INSERT INTO archives
-                    (title, category, tickers, tags, conviction, stance, target_price, entry_price,
-                     summary, content, source_url, news_id, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
-                    """,
-                    (
-                        a["title"], a["category"],
-                        json.dumps(a["tickers"], ensure_ascii=False),
-                        json.dumps(a["tags"], ensure_ascii=False),
-                        a["conviction"], a["stance"],
-                        a["target_price"], a["entry_price"],
-                        a["summary"], a["content"], ts, ts,
-                    ),
-                )
+                ts = (datetime.now(timezone.utc) - timedelta(days=idx * 2 + 1)).isoformat()
+                arch_rows.append((
+                    a["title"], a["category"],
+                    json.dumps(a["tickers"], ensure_ascii=False),
+                    json.dumps(a["tags"], ensure_ascii=False),
+                    a["conviction"], a["stance"],
+                    a["target_price"], a["entry_price"],
+                    a["summary"], a["content"], ts, ts,
+                ))
+            conn.executemany(
+                """
+                INSERT INTO archives
+                (title, category, tickers, tags, conviction, stance, target_price, entry_price,
+                 summary, content, source_url, news_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?)
+                """,
+                arch_rows,
+            )
+
+        if conn.execute("SELECT COUNT(*) AS c FROM portfolio_positions").fetchone()["c"] == 0:
+            conn.executemany(
+                """
+                INSERT INTO portfolio_positions (symbol, name_zh, shares, avg_cost, notes, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                [(s, n, sh, cost, note, now_iso, now_iso) for s, n, sh, cost, note in SEED_PORTFOLIO],
+            )
 
         if conn.execute("SELECT COUNT(*) AS c FROM macro_series").fetchone()["c"] == 0:
             _seed_macro_series(conn)
@@ -442,37 +366,24 @@ def seed_database_if_empty() -> None:
 
         if conn.execute("SELECT COUNT(*) AS c FROM alerts").fetchone()["c"] == 0:
             conn.executemany(
-                """
-                INSERT INTO alerts (symbol, condition, threshold, note, enabled, created_at)
-                VALUES (?, ?, ?, ?, 1, ?)
-                """,
+                "INSERT INTO alerts (symbol, condition, threshold, note, enabled, created_at) VALUES (?, ?, ?, ?, 1, ?)",
                 [
-                    ("NVDA", "price_above", 155.0, "突破前高阻力位关注放量情况", now_iso),
-                    ("^GSPC", "pct_below", -1.5, "标普单日急跌风控预警", now_iso),
-                    ("GC=F", "price_above", 2820.0, "黄金再创阶段新高观察", now_iso),
-                    ("000001.SS", "price_below", 3350.0, "上证回踩关键支撑位", now_iso),
+                    ("000001.SS", "price_above", 3600.0, "上证突破3600整数关口观察量能", now_iso),
+                    ("399006.SZ", "pct_above", 2.5, "创业板指单日放量大涨提示", now_iso),
+                    ("600519.SS", "price_below", 1450.0, "茅台估值安全边际观察区", now_iso),
+                    ("688981.SS", "price_above", 105.0, "中芯国际突破阶段前高", now_iso),
                 ],
             )
 
         if conn.execute("SELECT COUNT(*) AS c FROM settings").fetchone()["c"] == 0:
             set_setting(conn, "collector_enabled", "true")
             set_setting(conn, "collector_interval_sec", "180")
-            set_setting(conn, "color_scheme", "intl")  # intl: green up / red down; cn: red up / green down
+            set_setting(conn, "color_scheme", "cn")  # Default A-share 红涨绿跌!
             set_setting(conn, "last_sync_at", now_iso)
             set_setting(conn, "data_mode", "hybrid")
 
-        if conn.execute("SELECT COUNT(*) AS c FROM collector_logs").fetchone()["c"] == 0:
-            conn.execute(
-                """
-                INSERT INTO collector_logs (job_type, status, message, items_processed, duration_ms, created_at)
-                VALUES ('bootstrap', 'ok', '已初始化基准行情、历史K线、宏观曲线与初始资讯档案（联网后可自动切换为实时源）', ?, 120, ?)
-                """,
-                (len(SYMBOLS_SEED) + len(SEED_NEWS), now_iso),
-            )
-
 
 def _seed_macro_series(conn) -> None:
-    # Monthly macro data over 24 months ending current month
     now = datetime.now(timezone.utc)
     months = []
     y, m = now.year, now.month
@@ -485,18 +396,18 @@ def _seed_macro_series(conn) -> None:
     months.reverse()
 
     series_defs = [
-        ("US_CPI_YOY", "美国 CPI 同比", "%", "US",
-         [3.4, 3.2, 3.5, 3.4, 3.3, 3.0, 2.9, 2.6, 2.5, 2.6, 2.7, 2.8, 2.7, 2.6, 2.5, 2.4, 2.5, 2.4, 2.3, 2.4, 2.3, 2.2, 2.3, 2.2]),
-        ("FED_FUNDS", "联邦基金利率", "%", "US",
-         [5.33, 5.33, 5.33, 5.33, 5.33, 5.33, 5.08, 4.83, 4.58, 4.58, 4.33, 4.33, 4.33, 4.08, 4.08, 3.83, 3.83, 3.83, 3.58, 3.58, 3.58, 3.33, 3.33, 3.33]),
-        ("US_10Y", "10年美债收益率", "%", "US",
-         [4.12, 4.25, 4.48, 4.52, 4.36, 4.21, 3.92, 3.78, 4.08, 4.35, 4.42, 4.56, 4.48, 4.38, 4.29, 4.22, 4.34, 4.41, 4.32, 4.28, 4.19, 4.26, 4.31, 4.24]),
-        ("CN_PMI", "中国制造业 PMI", "点", "CN",
+        ("CN_PMI", "中国官方制造业 PMI", "点", "CN",
          [49.2, 49.1, 50.8, 50.4, 49.5, 49.5, 49.4, 49.1, 49.8, 50.1, 50.3, 50.1, 49.9, 50.2, 50.5, 50.4, 50.1, 50.3, 50.6, 50.8, 50.4, 50.5, 50.7, 50.9]),
         ("CN_10Y", "10年中国国债收益率", "%", "CN",
          [2.48, 2.38, 2.30, 2.28, 2.31, 2.22, 2.18, 2.12, 2.08, 2.04, 1.98, 1.88, 1.82, 1.78, 1.80, 1.85, 1.82, 1.79, 1.76, 1.81, 1.84, 1.88, 1.85, 1.82]),
-        ("GOLD_OIL_RATIO", "金油比 (Gold/WTI)", "x", "GLOBAL",
-         [27.5, 26.8, 28.1, 28.9, 30.2, 29.8, 31.4, 33.6, 35.1, 36.8, 36.2, 37.0, 38.4, 37.9, 36.5, 37.8, 38.9, 39.2, 38.1, 37.4, 38.0, 38.6, 38.2, 38.5]),
+        ("CN_CPI", "中国 CPI 同比", "%", "CN",
+         [-0.8, 0.7, 0.1, 0.3, 0.3, 0.2, 0.5, 0.6, 0.4, 0.3, 0.2, 0.1, 0.2, 0.3, 0.4, 0.5, 0.4, 0.6, 0.5, 0.7, 0.6, 0.8, 0.7, 0.8]),
+        ("CN_PPI", "中国 PPI 同比", "%", "CN",
+         [-2.5, -2.7, -2.8, -2.5, -1.4, -0.8, -0.8, -1.8, -2.8, -2.9, -2.5, -2.3, -2.1, -1.9, -1.6, -1.4, -1.2, -0.9, -0.8, -0.6, -0.4, -0.2, -0.1, 0.1]),
+        ("CN_M2", "中国 M2 货币供应同比", "%", "CN",
+         [8.7, 8.7, 8.3, 7.2, 7.0, 6.2, 6.3, 6.3, 6.8, 7.5, 7.1, 7.3, 7.4, 7.6, 7.8, 7.7, 7.9, 8.0, 8.1, 8.0, 8.2, 8.3, 8.2, 8.4]),
+        ("CN_LPR_5Y", "5年期 LPR 利率", "%", "CN",
+         [4.20, 3.95, 3.95, 3.95, 3.95, 3.95, 3.85, 3.85, 3.85, 3.60, 3.60, 3.60, 3.60, 3.50, 3.50, 3.50, 3.45, 3.45, 3.45, 3.45, 3.40, 3.40, 3.40, 3.40]),
     ]
 
     rows = []
@@ -512,14 +423,12 @@ def _seed_macro_series(conn) -> None:
 def _seed_economic_events(conn) -> None:
     base = datetime.now(timezone.utc).date()
     events = [
-        (base + timedelta(days=1), "21:30", "US", "美国初请失业金人数", "medium", None, "21.8万", "22.1万", "关注就业边际走弱风险"),
-        (base + timedelta(days=3), "09:30", "CN", "中国官方制造业 PMI", "high", None, "50.8", "50.7", "观察新订单与出口分项"),
-        (base + timedelta(days=5), "23:00", "US", "ISM 制造业采购经理人指数", "high", None, "50.2", "49.8", "荣枯线突破影响周期股情绪"),
-        (base + timedelta(days=7), "21:30", "US", "美国非农就业报告 (NFP)", "high", None, "18.5万", "17.2万", "美联储政策路径核心锚"),
-        (base + timedelta(days=10), "21:30", "US", "美国 CPI / 核心 CPI 同比", "high", None, "2.2%", "2.3%", "关注住房与服务项粘性"),
-        (base + timedelta(days=14), "03:00", "US", "FOMC 利率决议与新闻发布会", "high", None, "3.25%", "3.50%", "重点关注点阵图与措辞变化"),
-        (base - timedelta(days=2), "09:30", "CN", "中国 LPR 贷款市场报价利率", "medium", "3.00%", "3.00%", "3.00%", "维持不变，符合市场预期"),
-        (base - timedelta(days=5), "21:30", "US", "美国核心 PCE 物价指数", "high", "2.4%", "2.5%", "2.5%", "通胀回落略超预期，风险资产偏暖"),
+        (base + timedelta(days=2), "09:30", "CN", "中国官方制造业 / 非制造业 PMI", "high", None, "50.8", "50.7", "关注新订单与新出口分项对顺周期板块的影响"),
+        (base + timedelta(days=6), "09:30", "CN", "中国 CPI / PPI 物价指数", "high", None, "0.9%", "0.8%", "PPI 转正预期利好资源与中游制造"),
+        (base + timedelta(days=10), "16:00", "CN", "中国社融规模与 M2 数据", "high", None, "2.1万亿", "1.8万亿", "A股流动性与信用扩张核心指标"),
+        (base + timedelta(days=14), "09:00", "CN", "中国 LPR 贷款市场报价利率", "medium", None, "3.40%", "3.40%", "影响银行净息差与地产消费预期"),
+        (base + timedelta(days=18), "10:00", "CN", "规模以上工业增加值与社零增速", "high", None, "5.6%", "5.4%", "验证内需复苏强度"),
+        (base - timedelta(days=3), "09:30", "CN", "央行逆回购净投放操作", "medium", "1200亿", "—", "850亿", "维持跨节资金面合理充裕"),
     ]
     conn.executemany(
         """

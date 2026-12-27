@@ -9,7 +9,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { api } from '../services/api'
-import type { SettingsResponse } from '../types/finance'
+import type { SettingsResponse, WatchKeyword } from '../types/finance'
 import { fmtDateTime, sourceMeta } from '../utils/format'
 
 interface SettingsPageProps {
@@ -23,10 +23,15 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onToast, onSettingsC
   const [testingUrl, setTestingUrl] = useState(false)
   const [newRss, setNewRss] = useState({ name: '', url: '', region: 'GLOBAL', category: 'market' })
   const [finnhubKey, setFinnhubKey] = useState('')
+  const [keywords, setKeywords] = useState<WatchKeyword[]>([])
+  const [newKw, setNewKw] = useState('')
+  const [newKwCat, setNewKwCat] = useState('题材')
+  const [resetting, setResetting] = useState(false)
 
   const load = async () => {
-    const res = await api.getSettings()
+    const [res, kwRes] = await Promise.all([api.getSettings(), api.getKeywords()])
     setData(res)
+    setKeywords(kwRes.items)
   }
 
   useEffect(() => {
@@ -257,6 +262,84 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onToast, onSettingsC
           >
             保存 Key
           </button>
+          <button
+            type="button"
+            disabled={resetting}
+            onClick={async () => {
+              setResetting(true)
+              try {
+                await api.resetUniverse()
+                onToast('已重置并同步为纯净 A股 宇宙（保留长期档案与持仓）', 'ok')
+                await load()
+                onSettingsChanged()
+              } catch {
+                onToast('重置失败', 'err')
+              } finally {
+                setResetting(false)
+              }
+            }}
+            className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"
+          >
+            {resetting ? '重建中...' : '重建为纯净 A股 标的池'}
+          </button>
+        </div>
+      </div>
+
+      {/* Keyword Intelligence Subscriptions */}
+      <div className="term-card p-4 space-y-3">
+        <h2 className="text-xs font-semibold text-slate-200">情报关键词监控订阅（抓取快讯时自动高亮并统计命中次数）</h2>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!newKw.trim()) return
+            try {
+              await api.addKeyword(newKw.trim(), newKwCat)
+              setNewKw('')
+              onToast('已添加情报监控关键词', 'ok')
+              await load()
+            } catch (err) {
+              onToast(err instanceof Error ? err.message : '添加失败', 'err')
+            }
+          }}
+          className="flex flex-wrap gap-2 text-xs"
+        >
+          <input
+            value={newKw}
+            onChange={(e) => setNewKw(e.target.value)}
+            placeholder="输入关键词（如 固态电池、并购重组、降息、AI眼镜）"
+            className="flex-1 min-w-[220px] rounded-lg border border-[#243045] bg-[#0b0e14] px-3 py-1.5 text-white outline-none"
+          />
+          <select
+            value={newKwCat}
+            onChange={(e) => setNewKwCat(e.target.value)}
+            className="rounded-lg border border-[#243045] bg-[#0b0e14] px-2.5 py-1.5 text-white outline-none"
+          >
+            <option value="题材">题材</option>
+            <option value="宏观">宏观</option>
+            <option value="行业">行业</option>
+            <option value="公告">公告</option>
+            <option value="资金">资金</option>
+          </select>
+          <button type="submit" className="rounded-lg bg-blue-600 px-3.5 py-1.5 font-medium text-white hover:bg-blue-500">
+            添加关键词
+          </button>
+        </form>
+        <div className="flex flex-wrap gap-2">
+          {keywords.map((kw) => (
+            <span
+              key={kw.id}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${
+                kw.enabled ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-slate-700 bg-slate-800/40 text-slate-500'
+              }`}
+            >
+              <button type="button" onClick={async () => { await api.toggleKeyword(kw.id); load() }}>
+                {kw.keyword} <span className="ml-1 font-mono text-[10px] opacity-75">[{kw.category}] 命中{kw.hit_count}</span>
+              </button>
+              <button type="button" onClick={async () => { await api.deleteKeyword(kw.id); load() }} className="hover:text-rose-400">
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </span>
+          ))}
         </div>
       </div>
 
